@@ -1,0 +1,10 @@
+# Phase 1 core: ingestion, validation, splits, tests.
+# Kept lean so CI and the pipeline container stay fast.
+numpy>=2.0,<3.0
+pandas>=2.2
+scipy>=1.12
+h5py>=3.10
+pyarrow>=15.0
+pyyaml>=6.0
+pytest>=8.2
+ruff>=0.5

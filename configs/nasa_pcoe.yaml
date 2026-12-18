@@ -1,0 +1,95 @@
+# NASA PCoE Li-ion Battery Aging dataset (Saha & Goebel, 2007).
+# Regime metadata per cell. Ambient temperature is ALSO read from every cycle in the .mat
+# files; src/data/validate.py cross-checks this config against the data and warns on mismatch.
+
+dataset:
+  name: nasa_pcoe
+  url: "https://phm-datasets.s3.amazonaws.com/NASA/5.+Battery+Data+Set.zip"
+  expected_bytes: 209708670
+  expected_sha256: "82302a7db4fc1b34e0b6676326610438d43b816bdf11a69d1d012a464ef2f92e"
+  archive_name: "5.+Battery+Data+Set.zip"
+  # Inner archive that is a byte-identical duplicate of cells 25-28 inside the 25-44 archive.
+  duplicate_inner_archive_pattern: "(?i)25.?26.?27.?28.?P1"
+
+cell:
+  chemistry: "18650 Li-ion"
+  nominal_capacity_ah: 2.0
+  nominal_voltage_v: 3.6
+
+targets:
+  # SoH = C_t / C_nominal. EOL defaults to 70% (1.4 Ah, i.e. the 30% fade criterion in the
+  # NASA README). Many cells never reach it -> RUL labels for those cells are right-censored.
+  eol_soh_threshold: 0.70
+
+validation:
+  voltage_bounds_v: [0.0, 4.5]
+  temperature_bounds_c: [-10.0, 80.0]
+  min_discharge_samples: 10
+  # Capacity above this fraction of nominal is physically suspicious (seen in 4 degC cells).
+  capacity_above_rating_frac: 1.10
+  deep_discharge_voltage_v: 1.0
+  cutoff_tolerance_v: 0.10
+  ambient_temp_tolerance_c: 3.0
+  # Flags that remove a cycle from the clean training set. Everything else is warn-only
+  # (kept, but surfaced in validation_summary.json and the dashboard).
+  quarantine_flags:
+    - capacity_nan
+    - capacity_nonpositive
+    - nan_current
+    - short_cycle
+    - voltage_out_of_bounds
+    - temperature_out_of_bounds
+
+# regime_group is the coarse label used for drift analysis and regime-holdout splits.
+regimes:
+  baseline_24C_2A:
+    regime_group: baseline
+    ambient_temp_c: 24
+    discharge_profile: "CC 2A"
+    cells: {B0005: 2.7, B0006: 2.5, B0007: 2.2, B0018: 2.5}   # cell_id: discharge cutoff (V)
+  highpower_24C_4A_square:
+    regime_group: high_power
+    ambient_temp_c: 24
+    discharge_profile: "4A 0.05Hz square wave"
+    cells: {B0025: 2.0, B0026: 2.2, B0027: 2.5, B0028: 2.7}
+  hightemp_43C_4A:
+    regime_group: high_temp
+    ambient_temp_c: 43
+    discharge_profile: "CC 4A"
+    cells: {B0029: 2.0, B0030: 2.2, B0031: 2.5, B0032: 2.7}
+  mixed_24C:
+    regime_group: mixed_load
+    ambient_temp_c: 24
+    discharge_profile: "CC 4A / 2A"
+    cells: {B0033: 2.0, B0034: 2.2, B0036: 2.7}
+  mixed_multitemp:
+    regime_group: mixed_load
+    ambient_temp_c: null   # cycled at both 24 and 44 degC; per-cycle ambient comes from data
+    discharge_profile: "multiple loads 1A/2A/4A"
+    cells: {B0038: 2.2, B0039: 2.5, B0040: 2.7}
+  lowtemp_4C_4A1A:
+    regime_group: low_temp
+    ambient_temp_c: 4
+    discharge_profile: "4A / 1A"
+    cells: {B0041: 2.0, B0042: 2.2, B0043: 2.5, B0044: 2.7}
+  lowtemp_4C_1A:
+    regime_group: low_temp
+    ambient_temp_c: 4
+    discharge_profile: "CC 1A"
+    cells: {B0045: 2.0, B0046: 2.2, B0047: 2.5, B0048: 2.7}
+  lowtemp_4C_2A_a:
+    regime_group: low_temp
+    ambient_temp_c: 4
+    discharge_profile: "CC 2A"
+    cells: {B0049: 2.0, B0050: 2.2, B0051: 2.5, B0052: 2.7}
+  lowtemp_4C_2A_b:
+    regime_group: low_temp
+    ambient_temp_c: 4
+    discharge_profile: "CC 2A"
+    cells: {B0053: 2.0, B0054: 2.2, B0055: 2.5, B0056: 2.7}
+
+splits:
+  seed: 42
+  # Grouped-by-cell fractions for the default train/val/test split.
+  val_frac: 0.15
+  test_frac: 0.20

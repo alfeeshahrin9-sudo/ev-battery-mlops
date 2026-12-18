@@ -1,0 +1,38 @@
+services:
+  # Phase 1: download -> verify SHA-256 -> parse -> validate -> Parquet (into ./data)
+  pipeline:
+    build: { context: ., target: pipeline }
+    image: ev-battery-mlops/pipeline:dev
+    volumes:
+      - ./data:/app/data
+    profiles: ["pipeline"]
+
+  # Runs the test suite inside the same image CI uses.
+  tests:
+    build: { context: ., target: pipeline }
+    image: ev-battery-mlops/pipeline:dev
+    volumes:
+      - ./data:/app/data:ro
+    command: ["python", "-m", "pytest", "-q"]
+    profiles: ["pipeline"]
+
+  api:
+    build: { context: ., target: api }
+    image: ev-battery-mlops/api:dev
+    ports: ["8000:8000"]
+    volumes:
+      - ./artifacts:/app/artifacts:ro
+    environment:
+      MODEL_PATH: /app/artifacts/model.onnx
+
+  # Local experiment tracking (Phase 2). UI at http://localhost:5000
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v2.20.3
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:///mlflow/mlflow.db
+      --artifacts-destination /mlflow/artifacts
+    ports: ["5000:5000"]
+    volumes:
+      - ./mlruns:/mlflow
+    profiles: ["tracking"]

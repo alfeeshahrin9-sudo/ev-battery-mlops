@@ -1,0 +1,22 @@
+[project]
+name = "ev-battery-mlops"
+version = "0.1.0"
+description = "EV battery telemetry & degradation MLOps platform: SoH/RUL prediction, regime drift, edge-to-cloud serving."
+requires-python = ">=3.11"
+readme = "README.md"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["data", "mlruns"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "NPY"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = [
+    "realdata: requires the processed NASA PCoE dataset (run src.data.build first); auto-skipped otherwise",
+]

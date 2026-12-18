@@ -1,0 +1,6 @@
+# Serving image only (api/main.py). No torch here: the edge/serving path runs ONNX Runtime.
+numpy>=2.0,<3.0
+fastapi>=0.111
+uvicorn[standard]>=0.30
+pydantic>=2.7
+onnxruntime>=1.18
