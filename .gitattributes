@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.mat binary
+*.zip binary
+*.parquet binary
+*.onnx binary

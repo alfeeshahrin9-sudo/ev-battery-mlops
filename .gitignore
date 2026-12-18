@@ -1,0 +1,36 @@
+# --- Data (never committed; integrity tracked via SHA-256 in src/data/download_data.py)
+data/raw/*
+data/interim/
+data/processed/*
+!data/raw/.gitkeep
+!data/processed/.gitkeep
+
+# --- Experiment tracking / model artifacts
+mlruns/
+mlartifacts/
+artifacts/
+*.onnx
+*.pt
+reports/*.html
+
+# --- Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# --- Secrets
+.env
+*.pem
