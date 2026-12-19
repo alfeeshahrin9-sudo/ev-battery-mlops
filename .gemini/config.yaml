@@ -1,0 +1,22 @@
+# Gemini Code Assist (PR review bot) configuration.
+# Install the GitHub App on your repo to activate automatic PR reviews:
+# https://github.com/apps/gemini-code-assist
+
+have_fun: false
+
+code_review:
+  disable: false
+  comment_severity_threshold: MEDIUM
+  max_review_comments: -1
+  pull_request_opened:
+    help: false
+    summary: true
+    code_review: true
+  ignore_patterns:
+    - "data/**"
+    - "artifacts/**"
+    - "mlruns/**"
+    - "*.parquet"
+    - "*.onnx"
+    - "*.mat"
+    - "*.zip"

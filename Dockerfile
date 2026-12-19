@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Multi-target image:
 #   --target pipeline : Phase 1 data pipeline + tests (reproducible ingestion anywhere)
+#   --target train    : Phase 2-3 feature extraction, ML/GRU training, ONNX export & benchmark
 #   --target api      : slim FastAPI + ONNX Runtime serving image (default)
 
 FROM python:3.12-slim AS base
@@ -22,6 +23,21 @@ COPY tests ./tests
 RUN mkdir -p data && chown -R app:app /app
 USER app
 CMD ["python", "-m", "src.data.build"]
+
+# ---------------------------------------------------------------- train
+FROM base AS train
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+COPY requirements-core.txt requirements-train.txt ./
+RUN pip install -r requirements-train.txt
+COPY pyproject.toml ./
+COPY configs ./configs
+COPY src ./src
+COPY api ./api
+COPY tests ./tests
+RUN mkdir -p data artifacts mlruns && chown -R app:app /app
+USER app
+CMD ["python", "-m", "src.pipeline"]
 
 # ---------------------------------------------------------------- api
 FROM base AS api
