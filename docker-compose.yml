@@ -7,7 +7,7 @@ services:
       - ./data:/app/data
     profiles: ["pipeline"]
 
-  # Runs the test suite inside the same image CI uses.
+  # Runs the Phase 1 test suite inside the same lean image CI uses.
   tests:
     build: { context: ., target: pipeline }
     image: ev-battery-mlops/pipeline:dev
@@ -15,6 +15,27 @@ services:
       - ./data:/app/data:ro
     command: ["python", "-m", "pytest", "-q"]
     profiles: ["pipeline"]
+
+  # Phase 2-3: feature extraction -> baselines -> GRU -> ONNX export & benchmark
+  train:
+    build: { context: ., target: train }
+    image: ev-battery-mlops/train:dev
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+      - ./mlruns:/app/mlruns
+    environment:
+      MLFLOW_TRACKING_URI: ${MLFLOW_TRACKING_URI:-sqlite:////app/mlruns/mlflow.db}
+    profiles: ["train"]
+
+  # Runs the full test suite (including torch/XGBoost/ONNX/API tests) inside train image.
+  train-tests:
+    build: { context: ., target: train }
+    image: ev-battery-mlops/train:dev
+    volumes:
+      - ./data:/app/data:ro
+    command: ["python", "-m", "pytest", "-q"]
+    profiles: ["train"]
 
   api:
     build: { context: ., target: api }
