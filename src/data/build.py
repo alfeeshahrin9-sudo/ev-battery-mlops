@@ -30,6 +30,10 @@ def run(mat_dir: Path | None = None, out_dir: Path = PROCESSED_DIR) -> dict:
     result = validate(tables, cfg)
     result.flagged.to_parquet(out_dir / "discharge_cycles_flagged.parquet", index=False)
     result.clean.to_parquet(out_dir / "discharge_cycles_clean.parquet", index=False)
+    ts = tables["discharge_timeseries"]
+    clean_keys = result.clean[["cell_id", "discharge_index"]].drop_duplicates()
+    ts_clean = ts.merge(clean_keys, on=["cell_id", "discharge_index"], how="inner")
+    ts_clean.to_parquet(out_dir / "discharge_timeseries_clean.parquet", index=False)
     write_summary(result.summary, out_dir / "validation_summary.json")
 
     registry = cell_registry(cfg)
