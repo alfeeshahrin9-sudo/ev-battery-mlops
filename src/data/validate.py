@@ -31,12 +31,30 @@ REQUIRED_DISCHARGE_COLUMNS = {
     "n_samples": "int",
     "v_min": "float",
     "v_max": "float",
+    "temp_min": "float",
     "temp_max": "float",
     "throughput_ah": "float",
     "n_nan_current": "int",
     "regime": "object",
     "regime_group": "object",
     "cutoff_v": "float",
+}
+
+REQUIRED_CHARGE_COLUMNS = {
+    "cell_id": "object",
+    "op_index": "int",
+    "n_samples": "int",
+    "n_nan_current": "int",
+}
+
+REQUIRED_IMPEDANCE_COLUMNS = {
+    "cell_id": "object",
+    "op_index": "int",
+    "after_op_type": "object",
+    "re_ohm": "float",
+    "re_imag": "float",
+    "rct_ohm": "float",
+    "rct_imag": "float",
 }
 
 
@@ -52,18 +70,50 @@ class ValidationResult:
     summary: dict[str, Any] = field(default_factory=dict)
 
 
-def check_schema(df: pd.DataFrame) -> None:
-    missing = [c for c in REQUIRED_DISCHARGE_COLUMNS if c not in df.columns]
+def _check_table_schema(
+    df: pd.DataFrame,
+    required: dict[str, str],
+    table_name: str,
+    unique_key: list[str] | None = None,
+) -> None:
+    missing = [c for c in required if c not in df.columns]
     if missing:
-        raise SchemaError(f"discharge_cycles missing columns: {missing}")
-    for col, kind in REQUIRED_DISCHARGE_COLUMNS.items():
+        raise SchemaError(f"{table_name} missing columns: {missing}")
+    for col, kind in required.items():
         s = df[col]
         if kind == "float" and not pd.api.types.is_float_dtype(s):
-            raise SchemaError(f"{col} should be float, got {s.dtype}")
+            raise SchemaError(f"{table_name}.{col} should be float, got {s.dtype}")
         if kind == "int" and not pd.api.types.is_integer_dtype(s):
-            raise SchemaError(f"{col} should be integer, got {s.dtype}")
-    if df.duplicated(["cell_id", "discharge_index"]).any():
-        raise SchemaError("duplicate (cell_id, discharge_index) rows")
+            raise SchemaError(f"{table_name}.{col} should be integer, got {s.dtype}")
+    if unique_key and df.duplicated(unique_key).any():
+        raise SchemaError(f"{table_name}: duplicate {tuple(unique_key)} rows")
+
+
+def check_schema(df: pd.DataFrame) -> None:
+    _check_table_schema(
+        df,
+        REQUIRED_DISCHARGE_COLUMNS,
+        "discharge_cycles",
+        unique_key=["cell_id", "discharge_index"],
+    )
+
+
+def check_charge_schema(df: pd.DataFrame) -> None:
+    _check_table_schema(
+        df,
+        REQUIRED_CHARGE_COLUMNS,
+        "charge_ops",
+        unique_key=["cell_id", "op_index"],
+    )
+
+
+def check_impedance_schema(df: pd.DataFrame) -> None:
+    _check_table_schema(
+        df,
+        REQUIRED_IMPEDANCE_COLUMNS,
+        "impedance",
+        unique_key=["cell_id", "op_index"],
+    )
 
 
 def flag_discharge_cycles(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
@@ -73,17 +123,30 @@ def flag_discharge_cycles(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
     tlo, thi = v["temperature_bounds_c"]
     out = df.copy()
     cap = out["capacity_ah"]
+    temp_min = out["temp_min"] if "temp_min" in out else out["temp_max"]
 
     out["flag_capacity_nan"] = cap.isna()
     out["flag_capacity_nonpositive"] = cap.notna() & (cap <= 0)
     out["flag_nan_current"] = out["n_nan_current"] > 0
+    out["flag_nan_voltage"] = (
+        out["n_nan_voltage"] > 0
+        if "n_nan_voltage" in out
+        else pd.Series(False, index=out.index)
+    )
+    out["flag_missing_required_fields"] = (
+        out["missing_fields"].fillna("").astype(str).str.len() > 0
+        if "missing_fields" in out
+        else pd.Series(False, index=out.index)
+    )
     out["flag_short_cycle"] = out["n_samples"] < v["min_discharge_samples"]
     out["flag_voltage_out_of_bounds"] = (out["v_min"] < vlo) | (out["v_max"] > vhi)
-    out["flag_temperature_out_of_bounds"] = (out["temp_max"] < tlo) | (out["temp_max"] > thi)
+    out["flag_temperature_out_of_bounds"] = (temp_min < tlo) | (out["temp_max"] > thi)
     # Warn-only physics checks
     out["flag_capacity_above_rating"] = cap > v["capacity_above_rating_frac"] * nominal
     out["flag_deep_discharge_below_1v"] = out["v_min"] < v["deep_discharge_voltage_v"]
     out["flag_cutoff_not_reached"] = out["v_min"] > out["cutoff_v"] + v["cutoff_tolerance_v"]
+    if "median_dt_s" in out and "coarse_sampling_dt_s" in v:
+        out["flag_coarse_sampling"] = out["median_dt_s"] > v["coarse_sampling_dt_s"]
     if "current_load_abs_mean" in out:
         out["flag_current_load_near_zero"] = out["current_load_abs_mean"].fillna(0) < 0.05
     if {"ambient_temperature", "config_ambient_temp_c"} <= set(out.columns):
@@ -141,12 +204,14 @@ def validate(tables: dict[str, pd.DataFrame], cfg: dict) -> ValidationResult:
 
     charge = tables.get("charge_ops")
     if charge is not None and len(charge):
+        check_charge_schema(charge)
         bad = charge[charge["n_nan_current"] > 0]
         summary["charge_ops_with_nan_current"] = {
             "ops": int(len(bad)), "cells": sorted(bad["cell_id"].unique().tolist()),
         }
     eis = tables.get("impedance")
     if eis is not None and len(eis):
+        check_impedance_schema(eis)
         cplx = eis[(eis["re_imag"] != 0) | (eis["rct_imag"] != 0)]
         nonfinite = eis[~np.isfinite(eis["re_ohm"]) | ~np.isfinite(eis["rct_ohm"])]
         summary["impedance"] = {

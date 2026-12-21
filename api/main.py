@@ -58,24 +58,23 @@ class CycleFeatures(BaseModel):
     v_mean: float = 3.6
     v_std: float = 0.3
     v_drop: float | None = None
-    dv_dt_mean: float | None = None
     i_mean: float = -2.0
     i_abs_mean: float = 2.0
     temp_min: float = 24.0
     temp_max: float = 35.0
     temp_mean: float = 29.0
     temp_rise: float | None = None
-    duration_s: float = 3000.0
-    throughput_ah: float = 1.8
-    energy_wh: float = 6.5
     time_in_3p8_3p4v_s: float = 1800.0
     ambient_temperature: float = 24.0
     cutoff_v: float = 2.7
-    cum_throughput_ah: float | None = None
-    cum_energy_wh: float | None = None
+    prev_cum_throughput_ah: float | None = None
+    prev_cum_energy_wh: float | None = None
     rolling5_v_mean: float | None = None
     rolling5_temp_max: float | None = None
-    rolling5_duration_s: float | None = None
+    prev_rolling5_duration_s: float | None = None
+    v_mean_rel_c1: float | None = None
+    temp_rise_rel_c1: float | None = None
+    time_in_3p8_3p4v_rel_c1: float | None = None
     window: list[dict[str, float]] | None = None
 
 
@@ -95,17 +94,11 @@ def _row_to_vec(
     temp_rise = row.get("temp_rise")
     if temp_rise is None and "temp_max" in row and "temp_min" in row:
         temp_rise = float(row["temp_max"]) - float(row["temp_min"])
-    dv_dt = row.get("dv_dt_mean")
-    if dv_dt is None and v_drop is not None and row.get("duration_s"):
-        dv_dt = float(v_drop) / max(float(row["duration_s"]), 1e-6)
-
     enriched = dict(row)
     if v_drop is not None:
         enriched["v_drop"] = v_drop
     if temp_rise is not None:
         enriched["temp_rise"] = temp_rise
-    if dv_dt is not None:
-        enriched["dv_dt_mean"] = dv_dt
 
     return np.array(
         [float(enriched[c]) if enriched.get(c) is not None else defaults[c] for c in feat_cols],

@@ -35,6 +35,10 @@ jobs:
         run: |
           docker build --target pipeline -t ev-battery-mlops/pipeline:ci .
           docker run --rm ev-battery-mlops/pipeline:ci python -m pytest -q
+      - name: Build train image and run full ML/ONNX/API tests inside it
+        run: |
+          docker build --target train -t ev-battery-mlops/train:ci .
+          docker run --rm ev-battery-mlops/train:ci python -m pytest -q
       - name: Build API image and smoke-test /health
         run: |
           docker build --target api -t ev-battery-mlops/api:ci .
