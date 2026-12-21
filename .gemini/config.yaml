@@ -1,6 +1,6 @@
 # Gemini Code Assist (PR review bot) configuration.
-# Install the GitHub App on your repo to activate automatic PR reviews:
-# https://github.com/apps/gemini-code-assist
+# Requires linking the repo via Google Cloud Developer Connect:
+# https://developers.google.com/gemini-code-assist/docs/set-up-code-assist-github
 
 have_fun: false
 
@@ -12,11 +12,13 @@ code_review:
     help: false
     summary: true
     code_review: true
-  ignore_patterns:
-    - "data/**"
-    - "artifacts/**"
-    - "mlruns/**"
-    - "*.parquet"
-    - "*.onnx"
-    - "*.mat"
-    - "*.zip"
+
+ignore_patterns:
+  - "data/**"
+  - "artifacts/**"
+  - "mlruns/**"
+  - "*.parquet"
+  - "*.onnx"
+  - "*.joblib"
+  - "*.mat"
+  - "*.zip"
