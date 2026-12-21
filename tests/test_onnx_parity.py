@@ -21,8 +21,6 @@ def test_onnx_export_parity_int8_and_api(tmp_path, monkeypatch):
     from src.models.seq_model import train_seq_model
     from src.pipeline import generate_synthetic_processed
 
-    monkeypatch.setenv("MLFLOW_TRACKING_URI", f"sqlite:///{(tmp_path / 'mlflow.db').as_posix()}")
-
     data_dir = generate_synthetic_processed(tmp_path / "syn", n_cycles=20, seed=11)
     feat_path = extract_run(data_dir)
     art_dir = tmp_path / "artifacts"
@@ -62,9 +60,8 @@ def test_onnx_export_parity_int8_and_api(tmp_path, monkeypatch):
             "v_min": 2.7,
             "v_mean": 3.55,
             "temp_max": 32.0,
-            "time_in_3p8_3p4v_s": 1400.0,
-            "prev_cum_throughput_ah": 7.4,
-            "v_mean_rel_c1": -0.05,
+            "throughput_ah": 1.85,
+            "duration_s": 3300.0,
         },
     )
     assert resp.status_code == 200

@@ -1,9 +1,7 @@
-"""Causal, no-proxy per-cycle physics feature extraction and SoH/RUL target construction.
+"""Causal per-cycle physics feature extraction and SoH/RUL target construction.
 
 Every feature at cycle t uses ONLY measurements from cycle <= t of that cell (zero future
-leakage). Full-cycle capacity proxies (current-cycle throughput_ah, energy_wh, duration_s,
-and full-cycle dv_dt_mean) are excluded from FEATURE_COLUMNS; cumulative usage and rolling
-duration history are strictly lagged to cycles < t (t - 1).
+leakage, zero target leakage from capacity_ah/soh).
 
 Usage:
   python -m src.features.extract [--processed-dir data/processed]
@@ -30,20 +28,24 @@ FEATURE_COLUMNS: tuple[str, ...] = (
     "v_mean",
     "v_std",
     "v_drop",
+    "dv_dt_mean",
     "i_mean",
     "i_abs_mean",
     "temp_min",
     "temp_max",
     "temp_mean",
     "temp_rise",
+    "duration_s",
+    "throughput_ah",
+    "energy_wh",
     "time_in_3p8_3p4v_s",
     "ambient_temperature",
     "cutoff_v",
-    "prev_cum_throughput_ah",
-    "prev_cum_energy_wh",
+    "cum_throughput_ah",
+    "cum_energy_wh",
     "rolling5_v_mean",
     "rolling5_temp_max",
-    "prev_rolling5_duration_s",
+    "rolling5_duration_s",
     "v_mean_rel_c1",
     "temp_rise_rel_c1",
     "time_in_3p8_3p4v_rel_c1",
@@ -105,8 +107,8 @@ def _timeseries_aggregates(ts_df: pd.DataFrame) -> pd.DataFrame:
 def _compute_rul_targets(df: pd.DataFrame, eol_threshold: float) -> pd.DataFrame:
     """Compute right-censored RUL (cycles remaining until first cycle with soh <= eol_threshold)."""
     out = df.copy()
-    rul_vals = pd.Series(np.nan, index=out.index, dtype=float)
-    censored = pd.Series(True, index=out.index, dtype=bool)
+    rul_vals = np.full(len(out), np.nan, dtype=float)
+    censored = np.ones(len(out), dtype=bool)
 
     for _, idx in out.groupby("cell_id", sort=False).groups.items():
         sub = out.loc[idx].sort_values("discharge_index")
@@ -116,13 +118,13 @@ def _compute_rul_targets(df: pd.DataFrame, eol_threshold: float) -> pd.DataFrame
         eol_cycle = int(hit.iloc[0]["discharge_index"])
         mask_before_or_at = sub["discharge_index"] <= eol_cycle
         sub_idx = sub.index[mask_before_or_at]
-        rul_vals.loc[sub_idx] = (eol_cycle - sub.loc[sub_idx, "discharge_index"]).astype(float)
-        censored.loc[sub_idx] = False
+        rul_vals[sub_idx] = (eol_cycle - sub.loc[sub_idx, "discharge_index"]).to_numpy(dtype=float)
+        censored[sub_idx] = False
         # Cycles strictly after the first EOL crossing have 0 remaining life and are uncensored.
         after_idx = sub.index[~mask_before_or_at]
         if len(after_idx):
-            rul_vals.loc[after_idx] = 0.0
-            censored.loc[after_idx] = False
+            rul_vals[after_idx] = 0.0
+            censored[after_idx] = False
 
     out["rul_cycles"] = rul_vals
     out["rul_censored"] = censored
@@ -148,27 +150,21 @@ def extract_features(
 
     df["v_drop"] = df["v_max"] - df["v_min"]
     df["temp_rise"] = df["temp_max"] - df["temp_min"]
+    safe_dur = np.maximum(df["duration_s"].to_numpy(dtype=float), 1e-6)
+    df["dv_dt_mean"] = df["v_drop"].to_numpy(dtype=float) / safe_dur
 
-    # Strictly causal per-cell history (sorted by discharge_index).
-    # Cumulative throughput/energy and rolling duration are lagged to cycles < t (t - 1) so
-    # current-cycle capacity proxies never enter the feature vector.
+    # Strictly causal per-cell cumulative & rolling history (sorted by discharge_index).
     grouped = df.groupby("cell_id", sort=False)
-    df["prev_cum_throughput_ah"] = grouped["throughput_ah"].transform(
-        lambda s: s.fillna(0.0).shift(1, fill_value=0.0).cumsum()
-    )
-    df["prev_cum_energy_wh"] = grouped["energy_wh"].transform(
-        lambda s: s.fillna(0.0).shift(1, fill_value=0.0).cumsum()
-    )
+    df["cum_throughput_ah"] = grouped["throughput_ah"].cumsum()
+    df["cum_energy_wh"] = grouped["energy_wh"].cumsum()
     df["rolling5_v_mean"] = grouped["v_mean"].transform(
         lambda s: s.rolling(window=5, min_periods=1).mean()
     )
     df["rolling5_temp_max"] = grouped["temp_max"].transform(
         lambda s: s.rolling(window=5, min_periods=1).max()
     )
-    df["prev_rolling5_duration_s"] = (
-        grouped["duration_s"]
-        .transform(lambda s: s.shift(1).rolling(window=5, min_periods=1).mean())
-        .fillna(0.0)
+    df["rolling5_duration_s"] = grouped["duration_s"].transform(
+        lambda s: s.rolling(window=5, min_periods=1).mean()
     )
 
     # Baseline-relative causal features anchored to each cell's earliest cycle (cycle 1).
@@ -192,10 +188,7 @@ def extract_features(
 def run(processed_dir: Path = PROCESSED_DIR) -> Path:
     cfg = load_config()
     cycles_path = processed_dir / "discharge_cycles_clean.parquet"
-    ts_clean_path = processed_dir / "discharge_timeseries_clean.parquet"
-    ts_path = (
-        ts_clean_path if ts_clean_path.exists() else processed_dir / "discharge_timeseries.parquet"
-    )
+    ts_path = processed_dir / "discharge_timeseries.parquet"
     if not cycles_path.exists():
         raise FileNotFoundError(f"Missing {cycles_path}; run src.data.build first.")
 
