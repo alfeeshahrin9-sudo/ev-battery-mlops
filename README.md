@@ -24,8 +24,8 @@ flowchart LR
 | Phase | Scope | State |
 |---|---|---|
 | 1 | Download + integrity, parser, validator, leakage-safe splits, tests, Docker, CI | ✅ |
-| 2 | Feature extraction, XGBoost/LightGBM baselines, MLflow | ⏳ |
-| 3 | GRU/LSTM, ONNX export (dynamo) + INT8, parity tests, edge benchmark | ⏳ |
+| 2 | No-proxy causal features, XGBoost/LightGBM SoH & right-censored RUL baselines, MLflow | ✅ |
+| 3 | GRU, ONNX export (dynamo) + INT8, parity tests, edge benchmark | 🟡 (implemented; real-data runs pending) |
 | 4 | Evidently drift, inference API, Streamlit dashboard, promotion gate | ⏳ |
 | 5 | AWS Lambda + S3 + DynamoDB (Always Free), ADRs | ⏳ |
 
@@ -46,12 +46,30 @@ flowchart LR
   so the whole parse → validate → split path runs in seconds. Real-data tests run automatically
   once `data/processed/` exists.
 
+## Engineering highlights (Phase 2)
+
+- **Strict no-proxy causal features.** Current-cycle full-discharge capacity proxies
+  (`throughput_ah`, `energy_wh`, `duration_s`, full-cycle `dv_dt_mean`) are excluded from
+  `FEATURE_COLUMNS`. Cumulative usage (`prev_cum_throughput_ah`, `prev_cum_energy_wh`) and rolling
+  duration (`prev_rolling5_duration_s`) are lagged strictly to cycles `< t`, forcing models to learn
+  degradation from voltage/thermal curves and partial-window timing (`time_in_3p8_3p4v_s`).
+- **Right-censored RUL handling.** Cells that never cross `eol_soh_threshold` stay explicitly
+  labeled `rul_censored=True, rul_cycles=NaN` (never cast to `0` or dropped silently). RUL
+  baselines train on uncensored cycles with training-only imputation and validation early stopping,
+  report uncensored per-cell/per-regime MAE & RMSE, and audit right-censored test cells against
+  their observed survival lower bound (`k_max - k`).
+- **Full MLflow tracking & persisted artifacts.** Every XGBoost and LightGBM run logs
+  hyperparameters, validation/test overall metrics, per-cell and per-regime MAE/RMSE, censoring
+  audits, and saved `.joblib` pipelines under `artifacts/baselines/`.
+
 ## Quick start
 
 ### Docker (recommended)
 ```bash
 docker compose --profile pipeline run --rm pipeline   # download, verify, parse, validate -> ./data/processed
-docker compose --profile pipeline run --rm tests      # full test suite incl. real-data checks
+docker compose --profile pipeline run --rm tests      # Phase 1 test suite incl. real-data checks
+docker compose --profile train run --rm train         # Phase 2-3: features, baselines, GRU, ONNX & benchmark
+docker compose --profile train run --rm train-tests   # full test suite (Phase 1-3 incl. ML/ONNX/API)
 docker compose up api                                 # http://localhost:8000/docs
 docker compose --profile tracking up mlflow           # http://localhost:5000
 ```
