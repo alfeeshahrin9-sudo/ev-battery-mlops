@@ -13,7 +13,13 @@ import pytest
 
 from src.common import PROCESSED_DIR, cell_registry
 from src.data.download_data import DatasetUnavailableError, download, extract, verify_archive
-from src.data.validate import SchemaError, check_schema, validate
+from src.data.validate import (
+    SchemaError,
+    check_charge_schema,
+    check_impedance_schema,
+    check_schema,
+    validate,
+)
 
 # ---------------------------------------------------------------- config / registry
 
@@ -198,6 +204,43 @@ def test_schema_check_rejects_missing_column_and_duplicates(synthetic_tables):
         check_schema(dc.drop(columns=["capacity_ah"]))
     with pytest.raises(SchemaError, match="duplicate"):
         check_schema(pd.concat([dc, dc.iloc[:1]]))
+    with pytest.raises(SchemaError, match="missing"):
+        check_charge_schema(synthetic_tables["charge_ops"].drop(columns=["n_nan_current"]))
+    with pytest.raises(SchemaError, match="missing"):
+        check_impedance_schema(synthetic_tables["impedance"].drop(columns=["rct_ohm"]))
+
+
+def test_temp_min_nan_voltage_missing_fields_and_coarse_sampling_flags(synthetic_tables, cfg):
+    dc = synthetic_tables["discharge_cycles"].copy()
+    # Clean B0005 rows: inject temp_min < -10 C, n_nan_voltage > 0, and missing_fields.
+    b5_idx = dc.index[dc["cell_id"] == "B0005"].tolist()
+    dc.loc[b5_idx[0], "temp_min"] = -25.0  # temp_max remains normal (~34 C)
+    dc.loc[b5_idx[1], "n_nan_voltage"] = 2
+    dc.loc[b5_idx[2], "missing_fields"] = "Voltage_measured"
+
+    res = validate({**synthetic_tables, "discharge_cycles": dc}, cfg)
+    f = res.flagged.set_index(["cell_id", "discharge_index"])
+    assert "temperature_out_of_bounds" in f.loc[("B0005", 1), "quarantine_reason"]
+    assert "nan_voltage" in f.loc[("B0005", 2), "quarantine_reason"]
+    assert "missing_required_fields" in f.loc[("B0005", 3), "quarantine_reason"]
+    # Coarse sampling (~10 s in synthetic fixtures > 5 s threshold) is warn-only, not quarantined.
+    assert "coarse_sampling" in res.summary["warning_flags"]
+    assert res.summary["warning_flags"]["coarse_sampling"]["rows"] == len(dc)
+    assert not f.loc[("B0025", 1), "quarantined"]
+
+
+def test_build_writes_clean_timeseries_without_quarantined_cycles(synthetic_mat_dir, tmp_path):
+    from src.data.build import run as build_run
+
+    out_dir = tmp_path / "processed"
+    build_run(mat_dir=synthetic_mat_dir, out_dir=out_dir)
+
+    clean = pd.read_parquet(out_dir / "discharge_cycles_clean.parquet")
+    ts_clean = pd.read_parquet(out_dir / "discharge_timeseries_clean.parquet")
+    clean_keys = set(zip(clean["cell_id"], clean["discharge_index"], strict=True))
+    ts_keys = set(zip(ts_clean["cell_id"], ts_clean["discharge_index"], strict=True))
+    assert ts_keys == clean_keys
+    assert ("B0050", 1) not in ts_keys  # quarantined NaN capacity excluded
 
 
 # ---------------------------------------------------------------- real data (optional)

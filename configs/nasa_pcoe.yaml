@@ -30,12 +30,16 @@ validation:
   deep_discharge_voltage_v: 1.0
   cutoff_tolerance_v: 0.10
   ambient_temp_tolerance_c: 3.0
+  # Median sampling interval above this (s) cannot resolve 0.05 Hz square waves (B0025-B0028).
+  coarse_sampling_dt_s: 5.0
   # Flags that remove a cycle from the clean training set. Everything else is warn-only
   # (kept, but surfaced in validation_summary.json and the dashboard).
   quarantine_flags:
     - capacity_nan
     - capacity_nonpositive
     - nan_current
+    - nan_voltage
+    - missing_required_fields
     - short_cycle
     - voltage_out_of_bounds
     - temperature_out_of_bounds
