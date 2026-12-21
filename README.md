@@ -23,11 +23,11 @@ flowchart LR
 
 | Phase | Scope | State |
 |---|---|---|
-| 1 | Download + integrity, parser, validator, leakage-safe splits, tests, Docker, CI | ✅ |
-| 2 | No-proxy causal features, XGBoost/LightGBM SoH & right-censored RUL baselines, MLflow | ✅ |
-| 3 | GRU, ONNX export (dynamo) + INT8, parity tests, edge benchmark | 🟡 (implemented; real-data runs pending) |
-| 4 | Evidently drift, inference API, Streamlit dashboard, promotion gate | ⏳ |
-| 5 | AWS Lambda + S3 + DynamoDB (Always Free), ADRs | ⏳ |
+| 1 | Download + integrity, parser, validator, leakage-safe splits, tests, Docker, CI | ✅ Complete |
+| 2 | No-proxy causal features, XGBoost/LightGBM SoH & right-censored RUL baselines, MLflow & persisted artifacts | ✅ Complete |
+| 3 | GRU/LSTM sequence model, ONNX dynamo export + INT8, parity tests, real-data edge benchmark | 🚧 In Progress (current) |
+| 4 | Evidently drift, inference API, Streamlit dashboard, promotion gate | ⏳ Planned |
+| 5 | AWS Lambda + S3 + DynamoDB (Always Free), ADRs | ⏳ Planned |
 
 ## Engineering highlights (Phase 1)
 
@@ -35,10 +35,13 @@ flowchart LR
   duplicate `25-28 P1` inner archive is *verified* to match byte-for-byte before it's dropped,
   rather than skipped on assumption. If the content differs, the run stops with an error.
 - **Every known defect has a name and a count.** Capacities that are NaN or 0
-  (B0050/52/53/54), NaN currents, aborted cycles, discharges below 1 V and above-rating capacity
-  at 4 °C, cutoffs that are never reached, the dead `Current_load` channel, and complex-valued
-  EIS fits each get their own flag. Each flag is either quarantine or warn-only, and every row
-  is accounted for in `validation_summary.json`.
+  (B0050/52/53/54), NaN currents, NaN voltages, missing required fields, aborted cycles,
+  out-of-bounds voltages and temperatures (including `temp_min < -10 °C`), discharges below 1 V
+  and above-rating capacity at 4 °C, cutoffs that are never reached, coarse sampling
+  (`median_dt_s > 5 s`, warn-only), the dead `Current_load` channel, and complex-valued EIS fits
+  each get their own flag. Schema checks cover `discharge_cycles`, `charge_ops`, and `impedance`.
+  Each flag is either quarantine or warn-only, `discharge_timeseries_clean.parquet` filters out
+  quarantined cycles, and every row is accounted for in `validation_summary.json`.
 - **No leakage, enforced by tests.** Every split is grouped by `cell_id`. A test also shows
   that a naive row-level split *would* leak. See
   [ADR 001](docs/adr/001-leave-one-cell-out-splits.md).
@@ -79,25 +82,30 @@ docker compose --profile tracking up mlflow           # http://localhost:5000
 > pandas' DLLs) are blocked. Use the Docker workflow above, or a WSL2 distro.
 ```powershell
 py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements-core.txt
-.\.venv\Scripts\python.exe -m src.data.build
+.\.venv\Scripts\python.exe -m pip install -r requirements-train.txt   # or requirements-core.txt for Phase 1 only
+.\.venv\Scripts\python.exe -m src.data.build                        # Phase 1: download, verify, parse, validate
+.\.venv\Scripts\python.exe -m src.features.extract                  # Phase 2: no-proxy causal features
+.\.venv\Scripts\python.exe -m src.models.baseline                   # Phase 2: XGBoost/LightGBM SoH & RUL + MLflow
 .\.venv\Scripts\python.exe -m pytest
 ```
 
 ### Local (Linux/macOS)
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-core.txt
-python -m src.data.build && pytest
+pip install -r requirements-train.txt   # or requirements-core.txt for Phase 1 only
+python -m src.data.build && python -m src.features.extract && python -m src.models.baseline && pytest
 ```
 
 ## Repository layout
 ```
 configs/nasa_pcoe.yaml      regimes, cutoffs, EOL threshold, validation rules
 src/data/                   download_data · nasa_parser · validate · splits · build
-src/features|models|monitoring   Phases 2-4
-api/main.py                 FastAPI service (ONNX Runtime in Phase 4)
-tests/                      schema/quirk tests, leakage tests (synthetic + real data)
+src/features/extract.py     Phase 2: causal no-proxy feature extraction & right-censored RUL targets
+src/models/baseline.py      Phase 2: XGBoost/LightGBM SoH & RUL baselines + MLflow logging
+src/models/{seq_model,export_onnx,benchmark}.py   Phase 3: GRU, ONNX dynamo FP32/INT8 & benchmark
+src/monitoring/             Phase 4: Evidently drift detection
+api/main.py                 FastAPI + ONNX Runtime serving service
+tests/                      schema/quirk, leakage, feature/baseline/MLflow & ONNX parity tests
 docs/adr/                   architecture decision records
 PROJECT_PLAN.md             full spec and phase plan
 ```
