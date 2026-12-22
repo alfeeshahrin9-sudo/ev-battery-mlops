@@ -22,10 +22,10 @@ from typing import Any
 STICKY_MARKER = "<!-- gemini-bugbot-review -->"
 DEFAULT_MODELS = (
     "gemini-flash-latest",
+    "gemini-flash-lite-latest",
     "gemini-3.8-flash",
     "gemini-3.6-flash",
     "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
 )
 SKIP_MODEL_SUBSTRINGS = (
     "embedding",
@@ -38,8 +38,8 @@ SKIP_MODEL_SUBSTRINGS = (
     "computer-use",
     "aqa",
 )
-MAX_DIFF_CHARS = 80_000
-MAX_PATCH_PER_FILE = 12_000
+MAX_DIFF_CHARS = 40_000
+MAX_PATCH_PER_FILE = 8_000
 ALLOWED_COMMENT_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
 
 
@@ -243,12 +243,20 @@ def call_gemini(
         }
         payload = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.2},
+            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 3072},
         }
+        print(f"Trying Gemini model: {model}", flush=True)
         try:
-            resp = http_fn(url, method="POST", headers=headers, body=payload, timeout=90)
+            resp = http_fn(url, method="POST", headers=headers, body=payload, timeout=180)
             return extract_gemini_text(resp), model
-        except (urllib.error.HTTPError, urllib.error.URLError, ValueError) as exc:
+        except (
+            urllib.error.HTTPError,
+            urllib.error.URLError,
+            TimeoutError,
+            OSError,
+            ValueError,
+        ) as exc:
+            print(f"Model {model} failed: {type(exc).__name__}: {exc}", flush=True)
             last_err = exc
             return None
 
