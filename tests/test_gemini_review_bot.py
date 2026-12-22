@@ -146,3 +146,31 @@ def test_missing_api_key_posts_setup_instructions(tmp_path, monkeypatch):
     assert "GEMINI_API_KEY" in posted[0]
     assert bot.STICKY_MARKER in posted[0]
     assert Path(event_file).exists()
+
+
+def test_call_gemini_falls_back_to_discovered_models_on_404():
+    import urllib.error
+
+    bot = _load_bot_module()
+
+    def fake_http(url, method="GET", headers=None, body=None, timeout=60):
+        if method == "GET" and "/v1beta/models?" in url:
+            return {
+                "models": [
+                    {
+                        "name": "models/gemini-embedding-001",
+                        "supportedGenerationMethods": ["embedContent"],
+                    },
+                    {
+                        "name": "models/gemini-9.9-flash",
+                        "supportedGenerationMethods": ["generateContent"],
+                    },
+                ]
+            }
+        if "gemini-9.9-flash:generateContent" in url:
+            return {"candidates": [{"content": {"parts": [{"text": "Discovered model ok"}]}}]}
+        raise urllib.error.HTTPError(url, 404, "Not Found", hdrs=None, fp=None)  # type: ignore[arg-type]
+
+    text, model = bot.call_gemini("hi", api_key="k", models=("gemini-old",), http_fn=fake_http)
+    assert text == "Discovered model ok"
+    assert model == "gemini-9.9-flash"

@@ -20,7 +20,24 @@ from pathlib import Path
 from typing import Any
 
 STICKY_MARKER = "<!-- gemini-bugbot-review -->"
-DEFAULT_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash")
+DEFAULT_MODELS = (
+    "gemini-flash-latest",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash",
+)
+SKIP_MODEL_SUBSTRINGS = (
+    "embedding",
+    "imagen",
+    "veo",
+    "tts",
+    "audio",
+    "live",
+    "robotics",
+    "computer-use",
+    "aqa",
+)
 MAX_DIFF_CHARS = 80_000
 MAX_PATCH_PER_FILE = 12_000
 ALLOWED_COMMENT_ASSOCIATIONS = {"OWNER", "MEMBER", "COLLABORATOR"}
@@ -167,6 +184,39 @@ def _http_json(
         return json.loads(raw) if raw else None
 
 
+def discover_gemini_models(api_key: str, http_fn: Any = _http_json) -> list[str]:
+    """Query /v1beta/models and return text-generation Gemini model IDs, preferring Flash."""
+    url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"
+    headers = {"x-goog-api-key": api_key}
+    data = http_fn(url, method="GET", headers=headers, timeout=30) or {}
+    candidates: list[str] = []
+    for entry in data.get("models") or []:
+        methods = entry.get("supportedGenerationMethods") or []
+        if "generateContent" not in methods:
+            continue
+        name = str(entry.get("name", "")).removeprefix("models/")
+        lower = name.lower()
+        if not lower.startswith("gemini-"):
+            continue
+        if any(bad in lower for bad in SKIP_MODEL_SUBSTRINGS):
+            continue
+        candidates.append(name)
+
+    def _rank(model_name: str) -> tuple[int, str]:
+        lower = model_name.lower()
+        if "flash-latest" in lower:
+            return (0, model_name)
+        if "flash" in lower and "lite" not in lower:
+            return (1, model_name)
+        if "flash-lite" in lower:
+            return (2, model_name)
+        if "pro" in lower:
+            return (3, model_name)
+        return (4, model_name)
+
+    return sorted(set(candidates), key=lambda m: (_rank(m)[0], m))
+
+
 def call_gemini(
     prompt: str,
     api_key: str,
@@ -174,8 +224,18 @@ def call_gemini(
     http_fn: Any = _http_json,
 ) -> tuple[str, str]:
     """Call Gemini REST API with x-goog-api-key header; returns (text, model_used)."""
+    env_model = os.environ.get("GEMINI_MODEL", "").strip()
+    queue: list[str] = []
+    if env_model:
+        queue.append(env_model)
+    queue.extend(m for m in models if m not in queue)
+
+    tried: list[str] = []
     last_err: Exception | None = None
-    for model in models:
+
+    def _try_model(model: str) -> tuple[str, str] | None:
+        nonlocal last_err
+        tried.append(model)
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
         headers = {
             "Content-Type": "application/json",
@@ -190,7 +250,26 @@ def call_gemini(
             return extract_gemini_text(resp), model
         except (urllib.error.HTTPError, urllib.error.URLError, ValueError) as exc:
             last_err = exc
-    raise RuntimeError(f"All Gemini models failed ({models}): {last_err}") from last_err
+            return None
+
+    for model in queue:
+        result = _try_model(model)
+        if result is not None:
+            return result
+
+    # Fallback: dynamically discover available generateContent Gemini models for this API key.
+    try:
+        discovered = discover_gemini_models(api_key, http_fn=http_fn)
+    except (urllib.error.HTTPError, urllib.error.URLError, ValueError):
+        discovered = []
+    for model in discovered:
+        if model in tried:
+            continue
+        result = _try_model(model)
+        if result is not None:
+            return result
+
+    raise RuntimeError(f"All Gemini models failed ({tuple(tried)}): {last_err}") from last_err
 
 
 def _gh_headers(token: str) -> dict[str, str]:
