@@ -6,11 +6,15 @@ import importlib.util
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from src.common import REPO_ROOT
 
 
 def _load_bot_module():
     path = REPO_ROOT / ".github" / "scripts" / "gemini_pr_review.py"
+    if not path.exists():
+        pytest.skip(".github/scripts/gemini_pr_review.py not copied into container image")
     spec = importlib.util.spec_from_file_location("gemini_pr_review", path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
