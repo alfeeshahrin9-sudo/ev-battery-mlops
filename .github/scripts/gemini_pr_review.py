@@ -21,11 +21,11 @@ from typing import Any
 
 STICKY_MARKER = "<!-- gemini-bugbot-review -->"
 DEFAULT_MODELS = (
-    "gemini-flash-latest",
     "gemini-flash-lite-latest",
+    "gemini-3.5-flash-lite",
+    "gemini-flash-latest",
     "gemini-3.8-flash",
     "gemini-3.6-flash",
-    "gemini-3.5-flash-lite",
 )
 SKIP_MODEL_SUBSTRINGS = (
     "embedding",
@@ -243,7 +243,7 @@ def call_gemini(
         }
         payload = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 3072},
+            "generationConfig": {"temperature": 0.2, "maxOutputTokens": 16384},
         }
         print(f"Trying Gemini model: {model}", flush=True)
         try:
