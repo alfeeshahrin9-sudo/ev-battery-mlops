@@ -46,14 +46,30 @@ services:
     environment:
       MODEL_PATH: /app/artifacts/model.onnx
 
+  dashboard:
+    build: { context: ., target: dashboard }
+    image: ev-battery-mlops/dashboard:dev
+    ports: ["8501:8501"]
+    volumes:
+      - ./artifacts:/app/artifacts:ro
+      - ./data:/app/data:ro
+    environment:
+      ARTIFACTS_DIR: /app/artifacts
+      DATA_DIR: /app/data
+      API_URL: http://api:8000
+      MLFLOW_URL: http://localhost:5000
+    depends_on:
+      - api
+
   # Local experiment tracking (Phase 2). UI at http://localhost:5000
   mlflow:
-    image: ghcr.io/mlflow/mlflow:v2.20.3
+    build: { context: ., target: train }
+    image: ev-battery-mlops/train:dev
     command: >
       mlflow server --host 0.0.0.0 --port 5000
-      --backend-store-uri sqlite:////mlflow/mlflow.db
-      --artifacts-destination /mlflow/artifacts
+      --backend-store-uri sqlite:////app/mlruns/mlflow.db
+      --default-artifact-root /app/mlruns/artifacts
     ports: ["5000:5000"]
     volumes:
-      - ./mlruns:/mlflow
+      - ./mlruns:/app/mlruns
     profiles: ["tracking"]

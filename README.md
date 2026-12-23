@@ -25,8 +25,8 @@ flowchart LR
 |---|---|---|
 | 1 | Download + integrity, parser, validator, leakage-safe splits, tests, Docker, CI | ✅ Complete |
 | 2 | No-proxy causal features, XGBoost/LightGBM SoH & right-censored RUL baselines, MLflow & persisted artifacts | ✅ Complete |
-| 3 | GRU/LSTM sequence model, ONNX dynamo export + INT8, parity tests, real-data edge benchmark | 🚧 In Progress (current) |
-| 4 | Evidently drift, inference API, Streamlit dashboard, promotion gate | ⏳ Planned |
+| 3 | GRU/LSTM sequence models, ONNX dynamo export + INT8, multi-batch parity tests, edge benchmark & Gemini bugbot workflow | ✅ Complete (real NASA runs pending mirror) |
+| 4 | Interactive MLOps web dashboard (`dashboard/`, port 8501) ✅; Evidently drift & promotion gate ⏳ | In Progress |
 | 5 | AWS Lambda + S3 + DynamoDB (Always Free), ADRs | ⏳ Planned |
 
 ## Engineering highlights (Phase 1)
@@ -65,6 +65,25 @@ flowchart LR
   hyperparameters, validation/test overall metrics, per-cell and per-regime MAE/RMSE, censoring
   audits, and saved `.joblib` pipelines under `artifacts/baselines/`.
 
+## Engineering highlights (Phase 3)
+
+- **Deterministic GRU & LSTM sequence models (`src/models/seq_model.py`).** Supports both
+  `--arch gru` and `--arch lstm` with strictly causal per-cell sliding windows (left-padded on
+  early cycles), training-only scaling (`scaler.json`), dedicated seeded `DataLoader` generator,
+  `--regime-holdout` support, soft monotonicity regularization, per-cell/per-regime metrics, and
+  full MLflow logging + model artifacts (`seq_model.pt`, `scaler.json`).
+- **ONNX (`dynamo=True`) FP32 + INT8 export & multi-batch parity (`src/models/export_onnx.py`).**
+  Exports both GRU and LSTM via `torch.onnx.export(..., dynamo=True)`, validates the graph with
+  `onnx.checker.check_model`, quantizes dynamically to INT8 (`QuantType.QInt8`), and checks
+  numerical parity across dynamic batch sizes `[1, 8, 16]` with documented `atol`/`rtol`.
+- **Single-thread CPU benchmark & baseline comparison (`src/models/benchmark.py`).** Compares
+  PyTorch FP32, ONNX Runtime FP32, and ONNX Runtime INT8 on `p50`/`p95` latency (ms), speedup vs
+  PyTorch, artifact MB, test RMSE/MAE, RMSE delta, and real test-window parity alongside tabular
+  XGBoost/LightGBM baselines — logged to MLflow and `artifacts/benchmark.{json,md}`.
+- **Automated Gemini Bugbot PR Review (`.github/workflows/gemini-review.yml`).** Runs on every
+  PR (including Draft PRs) and on `/gemini review` or `/gemini summary` comments, enforcing
+  `.gemini/styleguide.md` and `.gemini/config.yaml` using the `GEMINI_API_KEY` repository secret.
+
 ## Quick start
 
 ### Docker (recommended)
@@ -73,8 +92,8 @@ docker compose --profile pipeline run --rm pipeline   # download, verify, parse,
 docker compose --profile pipeline run --rm tests      # Phase 1 test suite incl. real-data checks
 docker compose --profile train run --rm train         # Phase 2-3: features, baselines, GRU, ONNX & benchmark
 docker compose --profile train run --rm train-tests   # full test suite (Phase 1-3 incl. ML/ONNX/API)
-docker compose up api                                 # http://localhost:8000/docs
-docker compose --profile tracking up mlflow           # http://localhost:5000
+docker compose up -d api dashboard                       # API (:8000/docs) + MLOps UI (:8501)
+docker compose --profile tracking up -d mlflow        # MLflow UI (:5000)
 ```
 
 ### Local (Windows PowerShell)
@@ -104,6 +123,7 @@ src/features/extract.py     Phase 2: causal no-proxy feature extraction & right-
 src/models/baseline.py      Phase 2: XGBoost/LightGBM SoH & RUL baselines + MLflow logging
 src/models/{seq_model,export_onnx,benchmark}.py   Phase 3: GRU, ONNX dynamo FP32/INT8 & benchmark
 src/monitoring/             Phase 4: Evidently drift detection
+dashboard/                  Phase 4: interactive MLOps web dashboard (app.py + index.html, port 8501)
 api/main.py                 FastAPI + ONNX Runtime serving service
 tests/                      schema/quirk, leakage, feature/baseline/MLflow & ONNX parity tests
 docs/adr/                   architecture decision records

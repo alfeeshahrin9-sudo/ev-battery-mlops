@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>EV Battery MLOps Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b1120; --card: #111827; --border: #1f2937; --text: #e5e7eb;
+      --muted: #9ca3af; --accent: #3b82f6; --green: #22c55e; --red: #ef4444; --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 24px; border-bottom: 1px solid var(--border); background: #0f172a; }
+    .brand h1 { margin: 0; font-size: 18px; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+    .badge { padding: 5px 10px; border-radius: 999px; font-size: 12px; border: 1px solid var(--border); background: var(--card); }
+    .badge.ok { border-color: #14532d; color: #86efac; background: #052e16; }
+    .badge.err { border-color: #7f1d1d; color: #fca5a5; background: #450a0a; }
+    button, a.btn { cursor: pointer; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--border); background: #1e293b; color: var(--text); font-size: 12px; text-decoration: none; }
+    button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+    nav.tabs { display: flex; gap: 6px; padding: 12px 24px 0; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+    nav.tabs button { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom: none; padding: 10px 14px; background: transparent; color: var(--muted); }
+    nav.tabs button.active { background: var(--card); color: var(--text); border-color: var(--border); font-weight: 600; }
+    main { padding: 20px 24px 40px; max-width: 1320px; margin: 0 auto; }
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+    .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; margin-bottom: 20px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .kpi-label { font-size: 12px; color: var(--muted); }
+    .kpi-val { font-size: 26px; font-weight: 700; margin: 6px 0 4px; }
+    .kpi-sub { font-size: 12px; color: #93c5fd; }
+    h2 { font-size: 15px; margin: 0 0 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    svg { width: 100%; height: auto; display: block; }
+    .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 10px; font-size: 13px; }
+    .filters label { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #1e293b; cursor: pointer; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+    .field input { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: #0f172a; color: var(--text); font-size: 13px; }
+    pre { background: #0f172a; border: 1px solid var(--border); border-radius: 8px; padding: 12px; overflow: auto; font-size: 12px; }
+    .bar-bg { height: 10px; background: #1e293b; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #ef4444, #f59e0b, #22c55e); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>EV Battery Telemetry &amp; Degradation MLOps</h1>
+      <p>SoH &amp; RUL Training Metrics · Regime Evaluations · Edge ONNX Benchmark · Live API</p>
+    </div>
+    <div class="controls">
+      <span id="apiBadge" class="badge">Checking API...</span>
+      <span id="dataBadge" class="badge">Dataset: ...</span>
+      <button onclick="loadAll()">Refresh</button>
+      <a id="mlflowLink" class="btn" href="http://localhost:5000" target="_blank">MLflow UI</a>
+      <a class="btn" href="http://localhost:8000/docs" target="_blank">FastAPI Docs</a>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="active" data-tab="overview">Overview &amp; Model Comparison</button>
+    <button data-tab="regimes">Regimes &amp; Cell Degradation</button>
+    <button data-tab="onnx">ONNX Edge Benchmark &amp; Parity</button>
+    <button data-tab="live">Live Inference Playground</button>
+  </nav>
+
+  <main>
+    <section id="tab-overview" class="tab-pane active">
+      <div class="grid4" id="kpiGrid"></div>
+      <div class="grid2">
+        <div class="card"><h2>Side-by-Side SoH Test Metrics</h2><div id="sohTable"></div></div>
+        <div class="card"><h2>SoH Test RMSE Comparison (Lower is Better)</h2><div id="sohChart"></div></div>
+      </div>
+      <div class="card" id="rulCard" style="display:none">
+        <h2>RUL Baseline &amp; Right-Censoring Audit</h2>
+        <div id="rulTable"></div>
+      </div>
+    </section>
+
+    <section id="tab-regimes" class="tab-pane">
+      <div class="card">
+        <h2>Per-Regime Test RMSE (XGBoost vs LightGBM vs Sequence Model)</h2>
+        <div id="regimeChart"></div>
+      </div>
+      <div class="card">
+        <h2>Per-Cell Sequence Model Evaluation</h2>
+        <div id="cellTable"></div>
+      </div>
+      <div class="card">
+        <h2>SoH Degradation Trajectories (Dashed Red = 70% EOL)</h2>
+        <div class="filters" id="regimeFilters"></div>
+        <div id="trajChart"></div>
+      </div>
+    </section>
+
+    <section id="tab-onnx" class="tab-pane">
+      <div class="card"><h2>CPU Latency, Footprint &amp; Accuracy Delta</h2><div id="benchTable"></div></div>
+      <div class="grid2">
+        <div class="card"><h2>CPU Latency p50 / p95 (ms)</h2><div id="latChart"></div></div>
+        <div class="card"><h2>Speedup vs PyTorch FP32 (x)</h2><div id="speedChart"></div></div>
+      </div>
+      <div class="card"><h2>ONNX Export &amp; Numerical Parity Audit</h2><pre id="metaPre"></pre></div>
+    </section>
+
+    <section id="tab-live" class="tab-pane">
+      <div class="card">
+        <h2>Live FastAPI ONNX Inference (POST /predict)</h2>
+        <form id="predictForm" onsubmit="runPredict(event)">
+          <div class="form-grid">
+            <div class="field"><label>cell_id</label><input name="cell_id" value="SYN001" /></div>
+            <div class="field"><label>discharge_index</label><input name="discharge_index" type="number" value="10" min="1" /></div>
+            <div class="field"><label>ambient_temperature (°C)</label><input name="ambient_temperature" type="number" step="0.1" value="24.0" /></div>
+            <div class="field"><label>v_min (V)</label><input name="v_min" type="number" step="0.01" value="2.70" /></div>
+            <div class="field"><label>v_mean (V)</label><input name="v_mean" type="number" step="0.01" value="3.55" /></div>
+            <div class="field"><label>temp_max (°C)</label><input name="temp_max" type="number" step="0.1" value="32.0" /></div>
+            <div class="field"><label>throughput_ah (Ah)</label><input name="throughput_ah" type="number" step="0.01" value="1.85" /></div>
+            <div class="field"><label>duration_s (s)</label><input name="duration_s" type="number" step="1" value="3300" /></div>
+          </div>
+          <button type="submit" class="primary">Predict SoH</button>
+        </form>
+        <div id="predictOut" style="margin-top:16px"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const PALETTE = ['#3b82f6', '#22c55e', '#f59e0b', '#ec4899', '#a855f7', '#06b6d4', '#eab308', '#f97316'];
+    let STATE = null;
+
+    document.querySelectorAll('nav.tabs button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('nav.tabs button').forEach(b => b.classList.remove('active'));
+        document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+      });
+    });
+
+    function svgHBar(rows, valKey, labelKey, color = '#3b82f6') {
+      if (!rows.length) return '<p class="kpi-label">No data</p>';
+      const max = Math.max(...rows.map(r => r[valKey]), 1e-6);
+      const rowH = 30, left = 160, w = 520, h = rows.length * rowH + 16;
+      const bars = rows.map((r, i) => {
+        const bw = Math.max(2, (r[valKey] / max) * (w - left - 70));
+        const y = 8 + i * rowH;
+        return `<text x="${left - 8}" y="${y + 16}" fill="#cbd5e1" font-size="12" text-anchor="end">${r[labelKey]}</text>
+                <rect x="${left}" y="${y + 4}" width="${bw}" height="18" rx="4" fill="${color}" />
+                <text x="${left + bw + 6}" y="${y + 17}" fill="#e5e7eb" font-size="12">${Number(r[valKey]).toFixed(4)}</text>`;
+      }).join('');
+      return `<svg viewBox="0 0 ${w} ${h}">${bars}</svg>`;
+    }
+
+    function svgGroupedBars(groups, seriesNames, valueFn) {
+      if (!groups.length || !seriesNames.length) return '<p class="kpi-label">No data</p>';
+      const allVals = groups.flatMap(g => seriesNames.map(s => valueFn(g, s) ?? 0));
+      const max = Math.max(...allVals, 1e-6);
+      const w = 780, h = 260, padL = 50, padB = 45, padT = 28, cw = w - padL - 20, ch = h - padT - padB;
+      const gw = cw / groups.length, bw = Math.min(28, (gw - 16) / seriesNames.length);
+      let out = '';
+      for (let t = 0; t <= 4; t++) {
+        const v = (max * t) / 4, y = padT + ch - (ch * t) / 4;
+        out += `<line x1="${padL}" y1="${y}" x2="${w - 15}" y2="${y}" stroke="#1f2937"/>
+                <text x="${padL - 6}" y="${y + 4}" fill="#9ca3af" font-size="11" text-anchor="end">${v.toFixed(3)}</text>`;
+      }
+      groups.forEach((g, gi) => {
+        const gx = padL + gi * gw + (gw - bw * seriesNames.length) / 2;
+        seriesNames.forEach((s, si) => {
+          const val = valueFn(g, s) ?? 0;
+          const bh = (val / max) * ch, x = gx + si * bw, y = padT + ch - bh;
+          out += `<rect x="${x}" y="${y}" width="${bw - 2}" height="${bh}" rx="3" fill="${PALETTE[si % PALETTE.length]}">
+                    <title>${g} · ${s}: ${val.toFixed(4)}</title></rect>`;
+        });
+        out += `<text x="${padL + (gi + 0.5) * gw}" y="${h - 22}" fill="#cbd5e1" font-size="12" text-anchor="middle">${g}</text>`;
+      });
+      const legend = seriesNames.map((s, si) =>
+        `<rect x="${padL + si * 120}" y="4" width="10" height="10" rx="2" fill="${PALETTE[si % PALETTE.length]}"/>
+         <text x="${padL + si * 120 + 14}" y="13" fill="#cbd5e1" font-size="12">${s}</text>`).join('');
+      return `<svg viewBox="0 0 ${w} ${h}">${legend}${out}</svg>`;
+    }
+
+    function renderTrajectories(trajectories, activeRegimes) {
+      const cells = trajectories.filter(c => activeRegimes.has(c.regime_group));
+      if (!cells.length) return '<p class="kpi-label">Select at least one regime.</p>';
+      const maxC = Math.max(...cells.flatMap(c => c.cycles), 1);
+      const minS = Math.min(0.65, ...cells.flatMap(c => c.soh)), maxS = Math.max(1.02, ...cells.flatMap(c => c.soh));
+      const w = 820, h = 280, padL = 50, padR = 20, padT = 16, padB = 34, cw = w - padL - padR, ch = h - padT - padB;
+      const sx = c => padL + ((c - 1) / Math.max(maxC - 1, 1)) * cw;
+      const sy = s => padT + ch - ((s - minS) / (maxS - minS)) * ch;
+      let grid = '';
+      for (let t = 0; t <= 4; t++) {
+        const v = minS + ((maxS - minS) * t) / 4, y = sy(v);
+        grid += `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="#1f2937"/>
+                 <text x="${padL - 6}" y="${y + 4}" fill="#9ca3af" font-size="11" text-anchor="end">${(v * 100).toFixed(0)}%</text>`;
+      }
+      const eolY = sy(0.70);
+      grid += `<line x1="${padL}" y1="${eolY}" x2="${w - padR}" y2="${eolY}" stroke="#ef4444" stroke-dasharray="5 4"/>
+               <text x="${w - padR - 4}" y="${eolY - 5}" fill="#fca5a5" font-size="11" text-anchor="end">EOL 70%</text>`;
+      const regimes = [...new Set(trajectories.map(c => c.regime_group))].sort();
+      const lines = cells.map(c => {
+        const col = PALETTE[regimes.indexOf(c.regime_group) % PALETTE.length];
+        const pts = c.cycles.map((cyc, i) => `${sx(cyc).toFixed(1)},${sy(c.soh[i]).toFixed(1)}`).join(' ');
+        return `<polyline fill="none" stroke="${col}" stroke-width="1.8" points="${pts}"><title>${c.cell_id} (${c.regime_group})</title></polyline>`;
+      }).join('');
+      return `<svg viewBox="0 0 ${w} ${h}">${grid}${lines}
+        <text x="${padL + cw / 2}" y="${h - 6}" fill="#9ca3af" font-size="11" text-anchor="middle">Discharge Cycle</text></svg>`;
+    }
+
+    function render(data) {
+      STATE = data;
+      document.getElementById('mlflowLink').href = data.mlflow_url || 'http://localhost:5000';
+      document.getElementById('dataBadge').textContent = `Dataset: ${data.data_source}`;
+      const apiBadge = document.getElementById('apiBadge');
+      if (data.api_health.status === 200) {
+        apiBadge.className = 'badge ok';
+        apiBadge.textContent = `API Healthy (${data.api_health.latency_ms} ms) · model_loaded=${data.api_health.body.model_loaded}`;
+      } else {
+        apiBadge.className = 'badge err';
+        apiBadge.textContent = `API Down (${data.api_health.status})`;
+      }
+
+      const sohRows = [];
+      if (data.baseline && data.baseline.models) {
+        Object.entries(data.baseline.models).forEach(([k, v]) => sohRows.push({ name: k, rmse: v.test.rmse, mae: v.test.mae }));
+      }
+      if (data.bench && data.bench.benchmarks) {
+        data.bench.benchmarks.forEach(b => sohRows.push({ name: b.runtime, rmse: b.test_rmse, mae: b.test_mae }));
+      }
+
+      const bestSoh = sohRows.length ? sohRows.reduce((a, b) => a.rmse < b.rmse ? a : b) : null;
+      const ortFp32 = data.bench?.benchmarks?.find(b => b.runtime === 'ONNX Runtime FP32');
+      const rulModels = data.baseline?.rul?.status === 'trained' ? Object.entries(data.baseline.rul.models) : [];
+      const bestRul = rulModels.length ? rulModels.reduce((a, b) => a[1].test.rmse < b[1].test.rmse ? a : b) : null;
+
+      document.getElementById('kpiGrid').innerHTML = [
+        bestSoh ? `<div class="card"><div class="kpi-label">Best SoH Test RMSE</div><div class="kpi-val">${bestSoh.rmse.toFixed(4)}</div><div class="kpi-sub">${bestSoh.name}</div></div>` : '',
+        data.seq ? `<div class="card"><div class="kpi-label">${(data.seq.arch || 'seq').toUpperCase()} Test R²</div><div class="kpi-val">${data.seq.test.r2.toFixed(4)}</div><div class="kpi-sub">best_epoch ${data.seq.best_epoch}/${data.seq.epochs} · RMSE ${data.seq.test.rmse.toFixed(4)}</div></div>` : '',
+        ortFp32 ? `<div class="card"><div class="kpi-label">ONNX FP32 Speedup</div><div class="kpi-val">${ortFp32.speedup_vs_pt.toFixed(2)}x</div><div class="kpi-sub">p50 ${ortFp32.p50_ms.toFixed(3)} ms · diff ${ortFp32.max_abs_diff_vs_pt.toExponential(1)}</div></div>` : '',
+        bestRul ? `<div class="card"><div class="kpi-label">Best RUL Test RMSE</div><div class="kpi-val">${bestRul[1].test.rmse.toFixed(2)} cyc</div><div class="kpi-sub">${bestRul[0]} (uncensored)</div></div>` : '',
+      ].join('');
+
+      document.getElementById('sohTable').innerHTML = `<table><thead><tr><th>Model / Runtime</th><th class="num">Test RMSE</th><th class="num">Test MAE</th></tr></thead><tbody>` +
+        sohRows.map(r => `<tr><td>${r.name}</td><td class="num">${r.rmse.toFixed(4)}</td><td class="num">${r.mae.toFixed(4)}</td></tr>`).join('') + `</tbody></table>`;
+      document.getElementById('sohChart').innerHTML = svgHBar(sohRows, 'rmse', 'name', '#3b82f6');
+
+      if (rulModels.length) {
+        document.getElementById('rulCard').style.display = 'block';
+        document.getElementById('rulTable').innerHTML = `<table><thead><tr><th>Model</th><th class="num">Uncensored RMSE</th><th class="num">MAE</th><th class="num">R²</th><th class="num">Censored Violation Rate</th><th class="num">Mean Underpred (cyc)</th></tr></thead><tbody>` +
+          rulModels.map(([name, m]) => `<tr><td>${name}</td><td class="num">${m.test.rmse.toFixed(3)}</td><td class="num">${m.test.mae.toFixed(3)}</td><td class="num">${m.test.r2.toFixed(4)}</td><td class="num">${(m.test_censored_eval?.lower_bound_violation_rate ?? 0).toFixed(2)}</td><td class="num">${(m.test_censored_eval?.mean_underprediction_cycles ?? 0).toFixed(2)}</td></tr>`).join('') + `</tbody></table>`;
+      }
+
+      const regMap = {};
+      if (data.baseline?.models) {
+        Object.entries(data.baseline.models).forEach(([m, v]) => Object.entries(v.test_per_regime || {}).forEach(([r, rm]) => { (regMap[r] ??= {})[m] = rm.rmse; }));
+      }
+      if (data.seq?.test_per_regime) {
+        const arch = (data.seq.arch || 'seq').toUpperCase();
+        Object.entries(data.seq.test_per_regime).forEach(([r, rm]) => { (regMap[r] ??= {})[arch] = rm.rmse; });
+      }
+      const regNames = Object.keys(regMap).sort();
+      const modelSeries = [...new Set(regNames.flatMap(r => Object.keys(regMap[r])))];
+      document.getElementById('regimeChart').innerHTML = svgGroupedBars(regNames, modelSeries, (r, m) => regMap[r]?.[m]);
+
+      const cellEntries = Object.entries(data.seq?.test_per_cell || {});
+      document.getElementById('cellTable').innerHTML = cellEntries.length
+        ? `<table><thead><tr><th>Cell</th><th class="num">Test RMSE</th><th class="num">Test MAE</th><th class="num">Cycles</th></tr></thead><tbody>` +
+          cellEntries.map(([c, v]) => `<tr><td>${c}</td><td class="num">${v.rmse.toFixed(4)}</td><td class="num">${v.mae.toFixed(4)}</td><td class="num">${v.n}</td></tr>`).join('') + `</tbody></table>`
+        : '<p class="kpi-label">No per-cell sequence metrics.</p>';
+
+      const trajRegimes = [...new Set((data.trajectories || []).map(c => c.regime_group))].sort();
+      const activeRegimes = new Set(trajRegimes);
+      const filterEl = document.getElementById('regimeFilters');
+      filterEl.innerHTML = trajRegimes.map((r, i) =>
+        `<label><input type="checkbox" checked data-reg="${r}"><span style="color:${PALETTE[i % PALETTE.length]}">●</span> ${r}</label>`).join('');
+      const drawTraj = () => { document.getElementById('trajChart').innerHTML = renderTrajectories(data.trajectories || [], activeRegimes); };
+      filterEl.querySelectorAll('input').forEach(cb => cb.addEventListener('change', () => {
+        cb.checked ? activeRegimes.add(cb.dataset.reg) : activeRegimes.delete(cb.dataset.reg);
+        drawTraj();
+      }));
+      drawTraj();
+
+      const benches = data.bench?.benchmarks || [];
+      document.getElementById('benchTable').innerHTML = `<table><thead><tr><th>Runtime</th><th class="num">Size (MB)</th><th class="num">p50 (ms)</th><th class="num">p95 (ms)</th><th class="num">Speedup</th><th class="num">Test RMSE</th><th class="num">Max Abs Diff</th></tr></thead><tbody>` +
+        benches.map(b => `<tr><td>${b.runtime}</td><td class="num">${b.size_mb.toFixed(3)}</td><td class="num">${b.p50_ms.toFixed(3)}</td><td class="num">${b.p95_ms.toFixed(3)}</td><td class="num">${b.speedup_vs_pt.toFixed(2)}x</td><td class="num">${b.test_rmse.toFixed(4)}</td><td class="num">${b.max_abs_diff_vs_pt.toExponential(2)}</td></tr>`).join('') + `</tbody></table>`;
+      document.getElementById('latChart').innerHTML = svgGroupedBars(benches.map(b => b.runtime), ['p50_ms', 'p95_ms'], (r, k) => benches.find(b => b.runtime === r)?.[k]);
+      document.getElementById('speedChart').innerHTML = svgHBar(benches, 'speedup_vs_pt', 'runtime', '#22c55e');
+      document.getElementById('metaPre').textContent = JSON.stringify(data.meta || {}, null, 2);
+    }
+
+    async function loadAll() {
+      const resp = await fetch('/api/data');
+      render(await resp.json());
+    }
+
+    async function runPredict(ev) {
+      ev.preventDefault();
+      const fd = new FormData(ev.target);
+      const payload = {};
+      for (const [k, v] of fd.entries()) payload[k] = k === 'cell_id' ? v : Number(v);
+      const res = await (await fetch('/api/predict', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json();
+      const out = document.getElementById('predictOut');
+      if (res.status === 200) {
+        const pct = Math.max(0, Math.min(100, res.body.soh * 100));
+        out.innerHTML = `<div class="grid4">
+          <div class="card"><div class="kpi-label">Predicted SoH</div><div class="kpi-val">${pct.toFixed(2)}%</div><div class="bar-bg"><div class="bar-fill" style="width:${pct}%"></div></div></div>
+          <div class="card"><div class="kpi-label">Model Version</div><div class="kpi-val" style="font-size:18px">${res.body.model_version}</div></div>
+          <div class="card"><div class="kpi-label">API Round-Trip</div><div class="kpi-val">${res.latency_ms} ms</div></div>
+        </div><pre>${JSON.stringify(res.body, null, 2)}</pre>`;
+      } else {
+        out.innerHTML = `<pre>${JSON.stringify(res, null, 2)}</pre>`;
+      }
+    }
+
+    loadAll();
+  </script>
+</body>
+</html>

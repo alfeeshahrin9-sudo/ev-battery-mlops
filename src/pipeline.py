@@ -24,7 +24,7 @@ from src.features.extract import run as extract_run
 from src.models.baseline import train_baselines
 from src.models.benchmark import run_benchmark
 from src.models.export_onnx import export_onnx_models
-from src.models.seq_model import train_seq_model
+from src.models.seq_model import SUPPORTED_ARCHS, train_seq_model
 
 log = logging.getLogger(__name__)
 
@@ -137,16 +137,25 @@ def run_pipeline(
     synthetic: bool = False,
     epochs: int = 40,
     seq_len: int = 8,
+    arch: str = "gru",
+    holdout_group: str | None = None,
 ) -> dict:
     if synthetic:
         processed_dir = DATA_DIR / "synthetic"
         generate_synthetic_processed(processed_dir)
 
     features_path = extract_run(processed_dir)
-    baseline_res = train_baselines(features_path, artifacts_dir)
-    seq_res = train_seq_model(features_path, artifacts_dir, epochs=epochs, seq_len=seq_len)
+    baseline_res = train_baselines(features_path, artifacts_dir, holdout_group=holdout_group)
+    seq_res = train_seq_model(
+        features_path,
+        artifacts_dir,
+        epochs=epochs,
+        seq_len=seq_len,
+        arch=arch,
+        holdout_group=holdout_group,
+    )
     onnx_meta = export_onnx_models(artifacts_dir)
-    bench_res = run_benchmark(artifacts_dir, features_path)
+    bench_res = run_benchmark(artifacts_dir, features_path, holdout_group=holdout_group)
     return {
         "features_path": str(features_path),
         "baseline": baseline_res,
@@ -163,6 +172,8 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--synthetic", action="store_true", help="generate synthetic data & run")
     p.add_argument("--epochs", type=int, default=40)
     p.add_argument("--seq-len", type=int, default=8)
+    p.add_argument("--arch", choices=SUPPORTED_ARCHS, default="gru")
+    p.add_argument("--regime-holdout", type=str, default=None)
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     run_pipeline(
@@ -171,6 +182,8 @@ def main(argv: list[str] | None = None) -> None:
         synthetic=args.synthetic,
         epochs=args.epochs,
         seq_len=args.seq_len,
+        arch=args.arch,
+        holdout_group=args.regime_holdout,
     )
 
 
