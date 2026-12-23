@@ -26,7 +26,7 @@ flowchart LR
 | 1 | Download + integrity, parser, validator, leakage-safe splits, tests, Docker, CI | ✅ Complete |
 | 2 | No-proxy causal features, XGBoost/LightGBM SoH & right-censored RUL baselines, MLflow & persisted artifacts | ✅ Complete |
 | 3 | GRU/LSTM sequence models, ONNX dynamo export + INT8, multi-batch parity tests, edge benchmark & Gemini bugbot workflow | ✅ Complete (real NASA runs pending mirror) |
-| 4 | Evidently drift, Streamlit dashboard, promotion gate | ⏳ Next |
+| 4 | Interactive MLOps web dashboard (`dashboard/`, port 8501) ✅; Evidently drift & promotion gate ⏳ | In Progress |
 | 5 | AWS Lambda + S3 + DynamoDB (Always Free), ADRs | ⏳ Planned |
 
 ## Engineering highlights (Phase 1)
@@ -92,8 +92,8 @@ docker compose --profile pipeline run --rm pipeline   # download, verify, parse,
 docker compose --profile pipeline run --rm tests      # Phase 1 test suite incl. real-data checks
 docker compose --profile train run --rm train         # Phase 2-3: features, baselines, GRU, ONNX & benchmark
 docker compose --profile train run --rm train-tests   # full test suite (Phase 1-3 incl. ML/ONNX/API)
-docker compose up api                                 # http://localhost:8000/docs
-docker compose --profile tracking up mlflow           # http://localhost:5000
+docker compose up -d api dashboard                       # API (:8000/docs) + MLOps UI (:8501)
+docker compose --profile tracking up -d mlflow        # MLflow UI (:5000)
 ```
 
 ### Local (Windows PowerShell)
@@ -123,6 +123,7 @@ src/features/extract.py     Phase 2: causal no-proxy feature extraction & right-
 src/models/baseline.py      Phase 2: XGBoost/LightGBM SoH & RUL baselines + MLflow logging
 src/models/{seq_model,export_onnx,benchmark}.py   Phase 3: GRU, ONNX dynamo FP32/INT8 & benchmark
 src/monitoring/             Phase 4: Evidently drift detection
+dashboard/                  Phase 4: interactive MLOps web dashboard (app.py + index.html, port 8501)
 api/main.py                 FastAPI + ONNX Runtime serving service
 tests/                      schema/quirk, leakage, feature/baseline/MLflow & ONNX parity tests
 docs/adr/                   architecture decision records

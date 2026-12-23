@@ -39,6 +39,17 @@ RUN mkdir -p data artifacts mlruns && chown -R app:app /app
 USER app
 CMD ["python", "-m", "src.pipeline"]
 
+# ---------------------------------------------------------------- dashboard
+FROM pipeline AS dashboard
+COPY dashboard ./dashboard
+USER root
+RUN mkdir -p data artifacts && chown -R app:app /app
+USER app
+EXPOSE 8501
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8501/health').status==200 else 1)"
+CMD ["python", "dashboard/app.py"]
+
 # ---------------------------------------------------------------- api
 FROM base AS api
 COPY requirements-api.txt .
